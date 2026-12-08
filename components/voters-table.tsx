@@ -13,7 +13,8 @@ import { Button } from "@/components/ui/button";
 import { describeChoice } from "@/lib/voting";
 import { formatPower, receiptUrl, shortAddress } from "@/lib/utils";
 import { explorerAddress } from "@/lib/chains";
-import { FileCheck2 } from "lucide-react";
+import { Download, FileCheck2 } from "lucide-react";
+import { votersCsv, votersCsvFileName } from "@/lib/voters-csv";
 import { AddressAvatar } from "@/components/address-avatar";
 import { EmptyArt } from "@/components/art/lattice";
 import { useProfiles, displayName, type Profile } from "@/lib/use-profiles";
@@ -78,14 +79,63 @@ function Receipt({ vote }: { vote: Vote }) {
   );
 }
 
-export function VotersTable({
+function DownloadVoters({
   votes,
   system,
   choices,
+  profiles,
+  proposalId,
+  title,
 }: {
   votes: Vote[];
   system: VotingSystem;
   choices: string[];
+  profiles?: Record<string, Profile>;
+  proposalId: string;
+  title: string;
+}) {
+  function download() {
+    const names = Object.fromEntries(
+      Object.entries(profiles ?? {}).map(([k, p]) => [k, p.display_name ?? undefined])
+    );
+    const blob = new Blob([votersCsv(votes, system, choices, names)], {
+      type: "text/csv;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = votersCsvFileName(proposalId, title);
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+  }
+
+  return (
+    // Every ballot is already public on this page and on IPFS; this only puts
+    // the list in a form someone outside the portal can check, such as
+    // Redbelly confirming which wallets share one KYC identity.
+    <div className="flex justify-end">
+      <Button variant="outline" size="sm" onClick={download}>
+        <Download className="size-3.5" />
+        Download voter list (CSV)
+      </Button>
+    </div>
+  );
+}
+
+export function VotersTable({
+  votes,
+  system,
+  choices,
+  proposalId,
+  title,
+}: {
+  votes: Vote[];
+  system: VotingSystem;
+  choices: string[];
+  proposalId: string;
+  title: string;
 }) {
   // One request for the whole table rather than one per row.
   const { data: profiles } = useProfiles(votes.map((v) => v.voter));
@@ -106,6 +156,15 @@ export function VotersTable({
 
   return (
     <div className="space-y-3">
+      <DownloadVoters
+        votes={votes}
+        system={system}
+        choices={choices}
+        profiles={profiles}
+        proposalId={proposalId}
+        title={title}
+      />
+
       {/*
         Phones get cards, not a table.
 

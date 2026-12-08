@@ -329,6 +329,8 @@ export default function ProposalPage({
                 votes={votes}
                 system={proposal.voting_system}
                 choices={proposal.choices}
+                proposalId={proposal.id}
+                title={proposal.title}
               />
             </TabsContent>
 
