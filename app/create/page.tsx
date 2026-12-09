@@ -45,26 +45,9 @@ import { PROPOSAL_THRESHOLD } from "@/lib/limits";
  */
 const IDENTITY_REGISTRY = accessContract();
 import type { VotingStrategy, VotingSystem } from "@/lib/types";
+import { STRATEGIES } from "@/lib/strategies";
 import type { ScreeningResult } from "@/lib/screening-criteria";
 import { ClipboardCheck, Eye, Plus, ShieldCheck, X } from "lucide-react";
-
-const STRATEGIES: { value: VotingStrategy; label: string; hint: string }[] = [
-  {
-    value: "native-balance",
-    label: "RBNT balance",
-    hint: "Voting power equals the native RBNT held at the snapshot block.",
-  },
-  {
-    value: "erc20-balance",
-    label: "Token balance",
-    hint: "Voting power equals an ERC-20 balance at the snapshot block.",
-  },
-  {
-    value: "verified-identity",
-    label: "Verified identity",
-    hint: "Every identity-verified address gets exactly one vote.",
-  },
-];
 
 export default function CreatePage() {
   const router = useRouter();

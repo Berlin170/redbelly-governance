@@ -33,6 +33,7 @@ import { outcomeOf } from "@/lib/outcome";
 import { tallyByIdentity } from "@/lib/voting";
 import { useProfile, displayName } from "@/lib/use-profiles";
 import { VOTING_SYSTEMS } from "@/lib/voting";
+import { strategyLabel } from "@/lib/strategies";
 import type { Proposal, TallyResult, Vote } from "@/lib/types";
 import type { ScreeningResult } from "@/lib/screening-criteria";
 
@@ -338,7 +339,10 @@ export default function ProposalPage({
               <Card>
                 <CardContent className="space-y-3 p-5 text-sm">
                   <Row label="Voting system" value={system?.label ?? ""} />
-                  <Row label="Strategy" value={proposal.strategy} />
+                  <Row
+                    label="Strategy"
+                    value={strategyLabel(proposal.strategy)}
+                  />
                   <Row
                     label="Opens"
                     value={formatVotingDate(proposal.start_at)}
@@ -353,6 +357,12 @@ export default function ProposalPage({
                       value={String(proposal.snapshot_block)}
                     />
                   )}
+                  <p className="text-xs text-muted-foreground">
+                    <Link href="/counting" className="text-primary hover:underline">
+                      How this proposal&rsquo;s votes are counted
+                    </Link>
+                    , with links to the code.
+                  </p>
                   <Row
                     label="Authorship"
                     value={

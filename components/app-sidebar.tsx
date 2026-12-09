@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import {
+  Calculator,
   Globe,
   LayoutList,
   Plus,
@@ -27,6 +28,7 @@ const NAV = [
   { href: "/", label: "Overview", icon: Globe, badge: null },
   { href: "/proposals", label: "Proposals", icon: LayoutList, badge: "proposalCount" },
   { href: "/leaderboard", label: "Members", icon: Trophy, badge: "voterCount" },
+  { href: "/counting", label: "How votes count", icon: Calculator, badge: null },
   { href: "/safety", label: "Wallet safety", icon: ShieldCheck, badge: null },
 ] as const;
 
