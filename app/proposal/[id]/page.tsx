@@ -397,6 +397,28 @@ export default function ProposalPage({
                 </CardContent>
               </Card>
 
+              {proposal.discussion_url && (
+                <Card className="mt-4">
+                  <CardContent className="space-y-1 p-5">
+                    <h3 className="text-sm font-semibold">Public discussion</h3>
+                    <p className="text-xs text-muted-foreground">
+                      Discussed on the DAO website
+                      {proposal.discussion_opened_at &&
+                        ` from ${formatVotingDate(proposal.discussion_opened_at)}`}
+                      {" "}before it went to a vote.{" "}
+                      <a
+                        href={proposal.discussion_url}
+                        target="_blank"
+                        rel="noreferrer"
+                        className="underline underline-offset-2"
+                      >
+                        Read the discussion and its versions
+                      </a>
+                    </p>
+                  </CardContent>
+                </Card>
+              )}
+
               {data.screening && (
                 <Card className="mt-4">
                   <CardContent className="space-y-3 p-5">

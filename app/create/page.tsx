@@ -35,6 +35,7 @@ import { accessContract, activeChain } from "@/lib/chains";
 import { ADDRESSES_PER_CREDENTIAL } from "@/lib/identity";
 import { personhoodEnabled } from "@/lib/personhood-config";
 import { PROPOSAL_THRESHOLD } from "@/lib/limits";
+import { peekDiscussion, readHandoff, type DiscussionInfo } from "@/lib/handoff";
 
 /**
  * Identity voting reads Redbelly's access contract where one is deployed, and
@@ -102,6 +103,31 @@ export default function CreatePage() {
   const screeningStale = !!screening && screening.text !== draftText;
   const screeningPassed = !!screening && !screeningStale && screening.result.passed;
   const blockedByScreening = screeningOn && !isAdmin && !screeningPassed;
+
+  // The signed record of the proposal's public discussion on the DAO website, if it came from
+  // there. The server checks it at publish (lib/discussion.ts); here it only shows the dates and
+  // warns when the text no longer matches what was discussed.
+  const [discussion, setDiscussion] = useState<{ token: string; info: DiscussionInfo; title: string; body: string } | null>(null);
+  const discussionEdited = !!discussion && (discussion.title.trim() !== title.trim() || discussion.body.trim() !== body.trim());
+
+  // A proposal handed over by the DAO website's builder arrives in the URL fragment. Fill the
+  // form from it once, then drop the fragment so a reload doesn't overwrite later edits.
+  useEffect(() => {
+    if (!window.location.hash.includes("draft=")) return;
+    readHandoff(window.location.hash).then((d) => {
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+      if (!d) return void toast.error("The proposal from the DAO website couldn't be read. Copy and paste it instead.");
+      setTitle(d.title);
+      setBody(d.body);
+      if (d.votingSystem) setSystem(d.votingSystem);
+      if (d.strategy) setStrategy(d.votingSystem === "one-person-one-vote" ? "verified-identity" : d.strategy);
+      if (d.days) setDays(String(d.days));
+      if (d.choices) setChoices(d.choices);
+      const info = d.discussion ? peekDiscussion(d.discussion) : null;
+      if (d.discussion && info) setDiscussion({ token: d.discussion, info, title: d.title, body: d.body });
+      toast.success("Filled in from the DAO proposal builder. Read it through, then publish.");
+    });
+  }, []);
 
   useEffect(() => {
     fetch("/api/proposals/screen")
@@ -210,6 +236,7 @@ export default function CreatePage() {
             requireUnique: requireUnique && identityAvailable,
           },
           signature,
+          ...(discussion && { discussion: discussion.token }),
         }),
       });
 
@@ -232,6 +259,29 @@ export default function CreatePage() {
         Publishing signs a message. It costs no gas, and a proposal cannot be
         edited once it is open — preview it first.
       </PageHead>
+
+      {discussion && (
+        <div
+          className={`rounded-lg border px-4 py-3 text-sm ${
+            discussionEdited ? "border-amber-500/50 bg-amber-500/10" : "border-border bg-muted/40"
+          }`}
+        >
+          <p>
+            Discussed in public on the DAO website since{" "}
+            {new Date(discussion.info.openedAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}
+            {discussion.info.version > 1 && ` (version ${discussion.info.version})`}.{" "}
+            <a href={discussion.info.url} target="_blank" rel="noreferrer" className="underline underline-offset-2">
+              Read the discussion
+            </a>
+          </p>
+          {discussionEdited && (
+            <p className="mt-1 text-amber-700 dark:text-amber-400">
+              You&apos;ve changed the text since it arrived. Only the version that was discussed can be published: make
+              the change on the discussion page and send it here again.
+            </p>
+          )}
+        </div>
+      )}
 
       <Card>
         <CardContent className="space-y-5 p-6">

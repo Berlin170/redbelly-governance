@@ -101,6 +101,10 @@ export interface Proposal {
    * proposal a space admin published without a pass.
    */
   screening_id?: string | null;
+  /** The DAO website discussion this proposal went through (migration 014). */
+  discussion_id?: string | null;
+  discussion_url?: string | null;
+  discussion_opened_at?: string | null;
   results_hash: string | null;
   anchor_tx: string | null;
 
