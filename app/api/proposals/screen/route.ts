@@ -9,9 +9,56 @@ export const dynamic = "force-dynamic";
 // Two model attempts at up to 90s each, with room to spare.
 export const maxDuration = 200;
 
-/** Whether publishing requires the check, so /create knows to offer it. */
-export async function GET() {
-  return NextResponse.json({ enabled: screeningEnabled() });
+/**
+ * The DAO website's proposal builder runs this check from the proposer's browser, so a proposal
+ * is judged once and the pass carries over here (the website shows it next to its own rule-based
+ * check). Only the origins in DAO_SITE_ORIGINS (comma separated) may call it cross-site. The
+ * limit stays per caller, so each proposer uses their own daily checks.
+ */
+function cors(req: NextRequest): Record<string, string> {
+  const origin = req.headers.get("origin");
+  const allowed = (process.env.DAO_SITE_ORIGINS ?? "https://redbellydao.network,https://redbelly-dao.vercel.app")
+    .split(",")
+    .map((o) => o.trim())
+    .filter(Boolean);
+  if (!origin || !allowed.includes(origin)) return {};
+  return {
+    "Access-Control-Allow-Origin": origin,
+    "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+    "Access-Control-Allow-Headers": "Content-Type",
+    Vary: "Origin",
+  };
+}
+
+export async function OPTIONS(req: NextRequest) {
+  return new NextResponse(null, { status: 204, headers: cors(req) });
+}
+
+/**
+ * GET: whether publishing requires the check, so /create knows to offer it.
+ * GET ?hash=<content hash>: the latest verdict on that exact text, or null. Free (nothing is run)
+ * and safe to show anyone: it returns the verdict, never who asked for it.
+ */
+export async function GET(req: NextRequest) {
+  const headers = cors(req);
+  const hash = req.nextUrl.searchParams.get("hash");
+  if (!hash) return NextResponse.json({ enabled: screeningEnabled() }, { headers });
+  if (!/^[0-9a-f]{64}$/.test(hash)) {
+    return NextResponse.json({ error: "Not a content hash." }, { status: 400, headers });
+  }
+  try {
+    const { data, error } = await supabaseAdmin()
+      .from("proposal_screenings")
+      .select("id, passed, requests_funds, criteria, model, created_at")
+      .eq("content_hash", hash)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    if (error) throw error;
+    return NextResponse.json({ screening: data ?? null }, { headers });
+  } catch {
+    return NextResponse.json({ screening: null }, { headers });
+  }
 }
 
 /**
@@ -23,26 +70,27 @@ export async function GET() {
  * passing one draft and signing another gets nothing.
  */
 export async function POST(req: NextRequest) {
+  const headers = cors(req);
   if (!screeningEnabled()) {
     return NextResponse.json(
       { error: "The proposal check is not configured on this portal." },
-      { status: 503 }
+      { status: 503, headers }
     );
   }
 
   try {
     const { title, body, space } = await req.json();
     if (typeof title !== "string" || !title.trim()) {
-      return NextResponse.json({ error: "Give the proposal a title." }, { status: 400 });
+      return NextResponse.json({ error: "Give the proposal a title." }, { status: 400, headers });
     }
     if (typeof body !== "string" || !body.trim()) {
       return NextResponse.json(
         { error: "Write the proposal before checking it." },
-        { status: 400 }
+        { status: 400, headers }
       );
     }
     if (title.length > LIMITS.titleChars || body.length > LIMITS.bodyChars) {
-      return NextResponse.json({ error: "The proposal is too long." }, { status: 400 });
+      return NextResponse.json({ error: "The proposal is too long." }, { status: 400, headers });
     }
 
     const db = supabaseAdmin();
@@ -63,7 +111,7 @@ export async function POST(req: NextRequest) {
       );
       return NextResponse.json(
         { error: "The proposal check is not set up yet. Ask an admin to run migration 011." },
-        { status: 503 }
+        { status: 503, headers }
       );
     }
     if (countError) throw countError;
@@ -71,7 +119,7 @@ export async function POST(req: NextRequest) {
     if ((count ?? 0) >= LIMITS.screeningsPerCallerPerDay) {
       return NextResponse.json(
         { error: "Too many checks today. Try again tomorrow." },
-        { status: 429 }
+        { status: 429, headers }
       );
     }
 
@@ -93,14 +141,15 @@ export async function POST(req: NextRequest) {
 
     if (error) throw error;
 
-    return NextResponse.json({
-      screening: { ...verdict, id: data.id, created_at: data.created_at },
-    });
+    return NextResponse.json(
+      { screening: { ...verdict, id: data.id, created_at: data.created_at } },
+      { headers }
+    );
   } catch (err) {
     console.error("[screening]", err);
     return NextResponse.json(
       { error: "The check could not be run right now. Try again in a minute." },
-      { status: 502 }
+      { status: 502, headers }
     );
   }
 }

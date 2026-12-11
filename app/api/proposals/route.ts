@@ -3,6 +3,7 @@ import { verifyTypedData, getAddress } from "viem";
 import { supabaseAdmin } from "@/lib/supabase";
 import { isMissingColumn, isMissingTable } from "@/lib/pg-errors";
 import { findPassingScreening, screeningEnabled } from "@/lib/screening";
+import { discussionRequired, verifyDiscussion, type DiscussionReceipt } from "@/lib/discussion";
 import { pinAndRecord } from "@/lib/ipfs";
 import { proposalReceipt } from "@/lib/receipts";
 import { domain, proposalTypes } from "@/lib/eip712";
@@ -153,7 +154,7 @@ export async function GET(req: NextRequest) {
 
 export async function POST(req: NextRequest) {
   try {
-    const { message, signature } = await req.json();
+    const { message, signature, discussion } = await req.json();
 
     const valid = await verifyTypedData({
       address: message.from,
@@ -328,6 +329,31 @@ export async function POST(req: NextRequest) {
       }
     }
 
+    // The 5-day discussion rule (lib/discussion.ts). A receipt is checked whenever one is sent, so
+    // a proposal that went through a discussion records it even while the rule is off; with
+    // REQUIRE_DISCUSSION=1 one is needed, except from a space admin (the same override as the
+    // 11-point check, and it shows the same way: no discussion_id).
+    let discussionReceipt: DiscussionReceipt | null = null;
+    if (discussion || (discussionRequired() && !isAdmin)) {
+      const checked = verifyDiscussion(discussion, message.title, message.body);
+      if (checked.ok) discussionReceipt = checked.receipt;
+      else if (discussionRequired() && !isAdmin) {
+        return NextResponse.json({ error: checked.error }, { status: 403 });
+      }
+    }
+    if (discussionReceipt) {
+      const { count: used, error: usedError } = await db0
+        .from("proposals")
+        .select("id", { count: "exact", head: true })
+        .eq("discussion_id", discussionReceipt.id);
+      if (!usedError && (used ?? 0) > 0) {
+        return NextResponse.json(
+          { error: "This discussion has already gone to a vote. Each discussion can back one proposal." },
+          { status: 409 }
+        );
+      }
+    }
+
     // Proposal validation: hold a stake in the space, or be an admin of it.
     // Checked at the snapshot block like everything else, so an address cannot
     // borrow the threshold for the length of one transaction and hand it back.
@@ -378,6 +404,11 @@ export async function POST(req: NextRequest) {
       signed_at: Number(message.timestamp),
     };
     if (screeningId) row.screening_id = screeningId;
+    if (discussionReceipt) {
+      row.discussion_id = discussionReceipt.id;
+      row.discussion_url = discussionReceipt.url;
+      row.discussion_opened_at = discussionReceipt.openedAt;
+    }
     // Only sent when asked for, so a deployment that has not run migration
     // 012 keeps publishing every other proposal exactly as before.
     if (requireUnique) row.require_unique = true;
@@ -402,6 +433,21 @@ export async function POST(req: NextRequest) {
     // screening_id (011) is only sent when there is one, and there can only be
     // one once 011's table exists, so this is the rare deployment that ran the
     // table half of 011 and not the column half.
+    // Without migration 014 the discussion columns are dropped, unless the rule is on: then a
+    // proposal must not publish without the record that it was discussed.
+    if (error && isMissingColumn(error) && /discussion_/.test(error.message ?? "")) {
+      if (discussionRequired()) {
+        return NextResponse.json(
+          { error: "The discussion rule is on but migration 014 has not been run. Ask an operator to run it." },
+          { status: 503 }
+        );
+      }
+      delete row.discussion_id;
+      delete row.discussion_url;
+      delete row.discussion_opened_at;
+      ({ data, error } = await db.from("proposals").insert(row).select().single());
+    }
+
     if (error && isMissingColumn(error) && /screening_id/.test(error.message ?? "")) {
       delete row.screening_id;
       ({ data, error } = await db.from("proposals").insert(row).select().single());
